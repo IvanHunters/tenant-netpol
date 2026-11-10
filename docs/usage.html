@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>tenant-netpol — Usage Guide</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1a2230; margin: 0; }
+  h1 { font-size: 22pt; margin: 0 0 2pt; color: #0b2a3a; }
+  h2 { font-size: 14pt; margin: 20pt 0 6pt; color: #0b6e93; border-bottom: 1.5px solid #cfe3ec; padding-bottom: 3pt; }
+  h3 { font-size: 11.5pt; margin: 13pt 0 4pt; color: #0b2a3a; }
+  .sub { color: #5b6b7b; font-size: 10pt; margin: 0 0 4pt; }
+  p { margin: 5pt 0; }
+  code { font-family: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace; font-size: 9pt; background: #eef4f7; padding: 1px 4px; border-radius: 3px; color: #0b3b50; }
+  pre { background: #0f1b24; color: #e7eef2; padding: 9pt 11pt; border-radius: 6px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 8.4pt; line-height: 1.45; overflow-x: auto; white-space: pre-wrap; }
+  pre .c { color: #7fb6c9; }
+  pre .k { color: #8fd3a0; }
+  table { border-collapse: collapse; width: 100%; margin: 6pt 0; font-size: 9pt; }
+  th, td { border: 1px solid #cfdce4; padding: 4pt 7pt; text-align: left; vertical-align: top; }
+  th { background: #e8f3f8; color: #0b2a3a; }
+  .note { background: #fff7e6; border-left: 3px solid #e0a500; padding: 7pt 10pt; border-radius: 4px; margin: 8pt 0; font-size: 9.6pt; }
+  .warn { background: #fdecec; border-left: 3px solid #c23b3b; padding: 7pt 10pt; border-radius: 4px; margin: 8pt 0; font-size: 9.6pt; }
+  .ok { background: #ecf7ee; border-left: 3px solid #1f9d55; padding: 7pt 10pt; border-radius: 4px; margin: 8pt 0; font-size: 9.6pt; }
+  .pill { display: inline-block; background: #0b6e93; color: #fff; font-size: 8pt; padding: 1px 7px; border-radius: 10px; vertical-align: middle; }
+  .two { display: flex; gap: 10pt; }
+  .two > div { flex: 1; }
+  .foot { margin-top: 18pt; padding-top: 8pt; border-top: 1px solid #cfdce4; color: #7a8795; font-size: 8.5pt; }
+  .avoid-break { break-inside: avoid; }
+  .hdr { display: flex; align-items: center; gap: 12pt; margin-bottom: 6pt; }
+  .hdr svg { flex: 0 0 auto; }
+</style>
+</head>
+<body>
+
+<div class="hdr">
+  <svg width="46" height="46" viewBox="0 0 48 48" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M24 3 L41 9 V23 C41 34 33 42 24 45 C15 42 7 34 7 23 V9 Z" fill="#e8f3f8" stroke="#0b6e93" stroke-width="2.2"/>
+    <line x1="24" y1="18" x2="15" y2="31" stroke="#1f9d55" stroke-width="2.4"/>
+    <line x1="24" y1="18" x2="33" y2="31" stroke="#c23b3b" stroke-width="2.4" stroke-dasharray="3 3"/>
+    <circle cx="24" cy="16" r="4.3" fill="#0b6e93"/><circle cx="15" cy="32" r="3.6" fill="#1f9d55"/><circle cx="33" cy="32" r="3.6" fill="#c23b3b"/>
+  </svg>
+  <div>
+    <h1>tenant-netpol</h1>
+    <p class="sub">Custom Cilium network policies between a Cozystack tenant and its sub-tenants. <span class="pill">Cozystack 1.7</span></p>
+  </div>
+</div>
+
+<p>A Cozystack marketplace application. A tenant declares <b>allow</b> / <b>deny</b> rules; the app renders additive <code>CiliumNetworkPolicy</code> objects in the tenant's namespace. It controls:</p>
+<ul>
+  <li><b>Access between tenants</b> (east-west): itself, its descendants, its ancestors, its siblings.</li>
+  <li><b>By port</b> and <b>by service name</b> (on either side).</li>
+  <li><b>Allowed external IPs</b> (CIDR allowlists) and all external traffic (<code>world</code>).</li>
+</ul>
+<p>Delivery is a HelmRelease reconciled by Flux (privileged), so a tenant needs <b>no RBAC on Cilium</b>, and the platform-generated tenant isolation policies are never touched. Every rule is constrained to the tenant's own subtree: a rule that names a sibling-of-another-parent, or a platform namespace (<code>kube-system</code>, <code>cozy-*</code>), fails to render.</p>
+
+<h2>Concepts</h2>
+<table>
+  <tr><th>Field</th><th>Meaning</th></tr>
+  <tr><td><code>tenantName</code></td><td>The tenant namespace this policy set belongs to. Defaults to the install namespace.</td></tr>
+  <tr><td><code>rules[].action</code></td><td><code>allow</code> or <code>deny</code> (deny takes precedence in Cilium).</td></tr>
+  <tr><td><code>rules[].direction</code></td><td><code>ingress</code> (incoming) or <code>egress</code> (outgoing).</td></tr>
+  <tr><td><code>rules[].target</code></td><td>Which of <i>this tenant's</i> pods the rule governs. <code>{ app: &lt;name&gt; }</code> picks a service by <code>app.kubernetes.io/name</code>, or <code>{ labels: {…} }</code> for raw labels. Empty = all pods.</td></tr>
+  <tr><td><code>rules[].peer.scope</code></td><td><code>self</code>, <code>descendant</code>, <code>ancestor</code>, <code>sibling</code>, <code>cidr</code>, <code>world</code>.</td></tr>
+  <tr><td><code>rules[].peer.tenant</code></td><td>The peer tenant namespace (for tenant scopes). Empty with <code>descendant</code> = any descendant.</td></tr>
+  <tr><td><code>rules[].peer.app</code> / <code>.labels</code></td><td>Narrow the tenant peer to one service (by name or raw labels).</td></tr>
+  <tr><td><code>rules[].peer.cidrs</code></td><td>External IP allowlist (for <code>scope: cidr</code>). Also <code>cidr</code> (single) + <code>except</code>.</td></tr>
+  <tr><td><code>rules[].ports[]</code></td><td><code>{ port, protocol }</code>. Empty = all ports.</td></tr>
+</table>
+
+<div class="warn"><b>Cross-tenant needs BOTH sides.</b> To let tenant A reach a service in tenant B, A installs an <b>egress</b> allow (A → B) and B installs an <b>ingress</b> allow (B ← A). One side alone is dropped by the other tenant's default-deny.</div>
+
+<h2 class="avoid-break">Featured example: give sub-tenants access to a guest cluster in fintech360</h2>
+<p class="sub">Scenario: tenant <code>fintech360</code> hosts a managed Kubernetes cluster <code>test2</code> (API on port 6443). The sub-tenant <code>crmdev</code> (created inside fintech360) must reach it. Two installs, one per side.</p>
+
+<div class="avoid-break">
+<h3>1 — On fintech360 (where the cluster lives): allow ingress from the child</h3>
+<pre><span class="c"># tenant: fintech360 — install a "Network Policy" with these values</span>
+tenantName: tenant-fintech360
+rules:
+  - name: allow-crmdev-to-test2
+    action: allow
+    direction: ingress
+    target:
+      labels: { apps.cozystack.io/application.name: test2 }   <span class="c"># the guest cluster's pods</span>
+    peer:
+      scope: descendant
+      tenant: tenant-fintech360-crmdev                        <span class="c"># the child</span>
+    ports:
+      - { port: "6443", protocol: TCP }</pre>
+</div>
+
+<div class="avoid-break">
+<h3>2 — On crmdev (the child): allow egress to the cluster in the parent</h3>
+<pre><span class="c"># tenant: crmdev — install a "Network Policy" with these values</span>
+tenantName: tenant-fintech360-crmdev
+rules:
+  - name: allow-to-parent-test2
+    action: allow
+    direction: egress
+    peer:
+      scope: ancestor
+      tenant: tenant-fintech360
+      labels: { apps.cozystack.io/application.name: test2 }   <span class="c"># the cluster's pods in fintech360</span>
+    ports:
+      - { port: "6443", protocol: TCP }</pre>
+</div>
+<div class="ok">Result: only <code>crmdev</code> pods may reach the <code>test2</code> cluster API in <code>fintech360</code> on 6443. Other tenants stay denied. To add more children (crmqa, marketingdev), repeat part 1 per child, or use <code>peer.scope: descendant</code> with empty <code>tenant</code> on fintech360 to allow <i>any</i> descendant at once.</div>
+
+<h2>More examples</h2>
+
+<h3>External IP allowlist (for the tenant's own LoadBalancer)</h3>
+<pre>tenantName: tenant-fintech360
+rules:
+  - name: allow-corp-ingress
+    action: allow
+    direction: ingress
+    peer:
+      scope: cidr
+      cidrs:
+        - 34.249.217.4/32     <span class="c"># fintech360 NAT gw-a</span>
+        - 52.211.129.155/32   <span class="c"># fintech360 NAT gw-b</span>
+        - 65.21.83.110/32     <span class="c"># operator</span>
+    ports: [{ port: "443", protocol: TCP }]</pre>
+
+<div class="two">
+  <div>
+    <h3>Deny between siblings</h3>
+    <pre>tenantName: tenant-fintech360-crmdev
+rules:
+  - name: deny-crmqa
+    action: deny
+    direction: ingress
+    peer:
+      scope: sibling
+      tenant: tenant-fintech360-crmqa</pre>
+  </div>
+  <div>
+    <h3>By service + port</h3>
+    <pre>rules:
+  - name: web-to-pg
+    action: allow
+    direction: egress
+    target: { app: web }
+    peer:
+      scope: ancestor
+      tenant: tenant-fintech360
+      app: postgres
+    ports: [{ port: "5432", protocol: TCP }]</pre>
+  </div>
+</div>
+
+<h2>How to deploy</h2>
+<h3>Dashboard (marketplace)</h3>
+<p>In the Cozystack dashboard, open <b>Networking → Network Policy</b>, create an instance in the target tenant, and fill the rules form. The platform reconciles it into the tenant namespace.</p>
+<h3>CLI (cozypkg)</h3>
+<pre><span class="c"># render as it would deploy</span>
+cozypkg show  np -C . -n tenant-fintech360 -f my-values.yaml --plain
+<span class="c"># install / upgrade into the tenant namespace</span>
+cozypkg apply np -C . -n tenant-fintech360 -f my-values.yaml
+<span class="c"># diff / remove</span>
+cozypkg diff  np -C . -n tenant-fintech360 -f my-values.yaml
+cozypkg delete np -n tenant-fintech360</pre>
+
+<h2>Caveats</h2>
+<ul>
+  <li><b>Both sides.</b> Cross-tenant flows need an egress allow on the source tenant AND an ingress allow on the destination tenant.</li>
+  <li><b>Source IP is only visible with <code>externalTrafficPolicy: Local</code>.</b> A <code>cidr</code> ingress rule matches the real client IP only on Services that preserve it (Local). On <code>Cluster</code>-policy Services the source is the node (SNAT) and will not match a client CIDR.</li>
+  <li><b>HTTP behind a shared ingress controller</b> does not carry the client IP to the backend pods (they see the ingress-nginx pod). Filter those by IP with the ingress annotation <code>nginx.ingress.kubernetes.io/whitelist-source-range</code>, not with an L3 <code>cidr</code> rule. tenant-netpol <code>cidr</code> is for the tenant's own LoadBalancer / direct L4 exposure.</li>
+  <li><b>deny</b> wins over <b>allow</b> in Cilium: a broad <code>deny</code> can override a narrower <code>allow</code> on the same pods.</li>
+</ul>
+
+<div class="foot">
+  tenant-netpol · OCI: <code>registry-1.docker.io/999669/tenant-netpol</code> · source: <code>github.com/IvanHunters/tenant-netpol</code> · Kind <code>TenantNetworkPolicy</code> (apps.cozystack.io/v1alpha1)
+</div>
+
+</body>
+</html>
