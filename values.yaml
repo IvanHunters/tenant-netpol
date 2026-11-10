@@ -11,8 +11,28 @@ tenantName: ""
 ## @section Rules
 ##
 
+## @enum {string} Action - Whether the rule permits or blocks the flow.
+## @value allow
+## @value deny
+
+## @enum {string} Direction - Which direction the rule governs.
+## @value ingress
+## @value egress
+
+## @enum {string} Scope - What the peer is, relative to this tenant.
+## @value self
+## @value descendant
+## @value ancestor
+## @value sibling
+## @value cidr
+## @value world
+
+## @enum {string} Protocol - L4 protocol.
+## @value TCP
+## @value UDP
+
 ## @typedef {struct} Peer - The other side of a rule.
-## @field {string} scope - One of: self, descendant, ancestor, sibling, cidr, world.
+## @field {Scope} scope - What the peer is, relative to this tenant.
 ## @field {string} [tenant] - Namespace for a tenant scope (e.g. tenant-foo-bar).
 ##   Empty with scope=descendant means every descendant; required for ancestor/sibling.
 ##   East-west tenant scopes are constrained to this tenant's family.
@@ -29,12 +49,12 @@ tenantName: ""
 
 ## @typedef {struct} Port - A port/protocol pair.
 ## @field {string} port - Port number as a string.
-## @field {string} [protocol] - TCP (default) or UDP.
+## @field {Protocol} [protocol] - TCP (default) or UDP.
 
 ## @typedef {struct} Rule - One allow or deny rule.
 ## @field {string} name - Unique rule name (used in the CiliumNetworkPolicy name).
-## @field {string} action - allow or deny.
-## @field {string} direction - ingress or egress.
+## @field {Action} action - allow or deny.
+## @field {Direction} direction - ingress or egress.
 ## @field {Target} [target] - Which of this tenant's pods the rule applies to. Empty = all.
 ## @field {Peer} peer - The other side (tenant family, CIDR allowlist, or world).
 ## @field {[]Port} [ports] - Optional port restriction. Empty means all ports.

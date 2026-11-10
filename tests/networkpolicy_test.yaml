@@ -59,7 +59,7 @@ tests:
       - failedTemplate:
           errorMessage: 'rule "bad-platform": peer "kube-system" is not a descendant of "tenant-foo"'
 
-  - it: refuses an unknown scope
+  - it: refuses an unknown scope (rejected by the schema enum)
     set:
       rules:
         - name: bad-scope
@@ -68,7 +68,7 @@ tests:
           peer: { scope: nowhere }
     asserts:
       - failedTemplate:
-          errorMessage: 'rule "bad-scope": peer.scope must be self, descendant, ancestor, sibling, cidr or world'
+          errorPattern: "value must be one of"
 
   - it: allows a direct sibling under the same parent
     set:

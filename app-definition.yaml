@@ -33,11 +33,19 @@ spec:
               "properties": {
                 "action": {
                   "description": "allow or deny.",
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "allow",
+                    "deny"
+                  ]
                 },
                 "direction": {
                   "description": "ingress or egress.",
-                  "type": "string"
+                  "type": "string",
+                  "enum": [
+                    "ingress",
+                    "egress"
+                  ]
                 },
                 "name": {
                   "description": "Unique rule name (used in the CiliumNetworkPolicy name).",
@@ -80,8 +88,16 @@ spec:
                       }
                     },
                     "scope": {
-                      "description": "One of: self, descendant, ancestor, sibling, cidr, world.",
-                      "type": "string"
+                      "description": "What the peer is, relative to this tenant.",
+                      "type": "string",
+                      "enum": [
+                        "self",
+                        "descendant",
+                        "ancestor",
+                        "sibling",
+                        "cidr",
+                        "world"
+                      ]
                     },
                     "tenant": {
                       "description": "Namespace for a tenant scope (e.g. tenant-foo-bar).",
@@ -104,7 +120,11 @@ spec:
                       },
                       "protocol": {
                         "description": "TCP (default) or UDP.",
-                        "type": "string"
+                        "type": "string",
+                        "enum": [
+                          "TCP",
+                          "UDP"
+                        ]
                       }
                     }
                   }
