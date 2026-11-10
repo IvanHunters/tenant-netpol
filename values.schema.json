@@ -1,0 +1,122 @@
+{
+  "title": "Chart Values",
+  "type": "object",
+  "properties": {
+    "tenantName": {
+      "description": "Tenant this policy set belongs to. Defaults to",
+      "type": "string",
+      "default": ""
+    },
+    "rules": {
+      "description": "List of allow/deny rules between this tenant and its subtree.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "type": "object",
+        "required": [
+          "action",
+          "direction",
+          "name",
+          "peer"
+        ],
+        "properties": {
+          "action": {
+            "description": "allow or deny.",
+            "type": "string"
+          },
+          "direction": {
+            "description": "ingress or egress.",
+            "type": "string"
+          },
+          "name": {
+            "description": "Unique rule name (used in the CiliumNetworkPolicy name).",
+            "type": "string"
+          },
+          "peer": {
+            "description": "The other side (tenant family, CIDR allowlist, or world).",
+            "type": "object",
+            "required": [
+              "scope"
+            ],
+            "properties": {
+              "app": {
+                "description": "Narrow a tenant peer to one service by app.kubernetes.io/name.",
+                "type": "string"
+              },
+              "cidr": {
+                "description": "A single external CIDR for scope=cidr (e.g. 203.0.113.0/24).",
+                "type": "string"
+              },
+              "cidrs": {
+                "description": "A list of external CIDRs for scope=cidr (an IP allowlist).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "except": {
+                "description": "Sub-ranges excluded (scope=cidr, single cidr only).",
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "labels": {
+                "description": "Extra pod labels for the tenant peer (raw match).",
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "scope": {
+                "description": "One of: self, descendant, ancestor, sibling, cidr, world.",
+                "type": "string"
+              },
+              "tenant": {
+                "description": "Namespace for a tenant scope (e.g. tenant-foo-bar).",
+                "type": "string"
+              }
+            }
+          },
+          "ports": {
+            "description": "Optional port restriction. Empty means all ports.",
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "port"
+              ],
+              "properties": {
+                "port": {
+                  "description": "Port number as a string.",
+                  "type": "string"
+                },
+                "protocol": {
+                  "description": "TCP (default) or UDP.",
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "target": {
+            "description": "Which of this tenant's pods the rule applies to. Empty = all.",
+            "type": "object",
+            "properties": {
+              "app": {
+                "description": "Select a service by app.kubernetes.io/name. Empty = all pods.",
+                "type": "string"
+              },
+              "labels": {
+                "description": "Raw pod label selector.",
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

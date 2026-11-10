@@ -1,0 +1,7 @@
+apiVersion: v2
+name: tenant-netpol
+description: Custom Cilium network policies between a tenant and its sub-tenants
+type: application
+version: 0.0.2
+appVersion: "0.0.2"
+icon: /logos/tenant-netpol.svg

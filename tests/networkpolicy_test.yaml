@@ -1,0 +1,147 @@
+suite: tenant-netpol constrains every rule to the tenant subtree
+templates:
+  - templates/networkpolicy.yaml
+release:
+  name: tn
+  namespace: tenant-foo
+set:
+  tenantName: tenant-foo
+tests:
+  - it: renders an allow egress to any descendant via the subtree label
+    set:
+      rules:
+        - name: allow-desc
+          action: allow
+          direction: egress
+          peer: { scope: descendant, tenant: "" }
+    asserts:
+      - isKind:
+          of: CiliumNetworkPolicy
+      - equal:
+          path: metadata.namespace
+          value: tenant-foo
+      - exists:
+          path: spec.egress[0].toEndpoints[0].matchLabels["k8s:io.cilium.k8s.namespace.labels.tenant.cozystack.io/tenant-foo"]
+
+  - it: renders a deny as ingressDeny against a named descendant
+    set:
+      rules:
+        - name: deny-child
+          action: deny
+          direction: ingress
+          peer: { scope: descendant, tenant: tenant-foo-crmdev }
+    asserts:
+      - equal:
+          path: spec.ingressDeny[0].fromEndpoints[0].matchLabels["k8s:io.kubernetes.pod.namespace"]
+          value: tenant-foo-crmdev
+      - notExists:
+          path: spec.ingress
+
+  - it: refuses a peer outside the subtree (sibling)
+    set:
+      rules:
+        - name: bad
+          action: allow
+          direction: egress
+          peer: { scope: descendant, tenant: tenant-bar-x }
+    asserts:
+      - failedTemplate:
+          errorMessage: 'rule "bad": peer "tenant-bar-x" is not a descendant of "tenant-foo"'
+
+  - it: refuses a platform namespace as a deny target
+    set:
+      rules:
+        - name: bad-platform
+          action: deny
+          direction: ingress
+          peer: { scope: descendant, tenant: kube-system }
+    asserts:
+      - failedTemplate:
+          errorMessage: 'rule "bad-platform": peer "kube-system" is not a descendant of "tenant-foo"'
+
+  - it: refuses an unknown scope
+    set:
+      rules:
+        - name: bad-scope
+          action: allow
+          direction: egress
+          peer: { scope: nowhere }
+    asserts:
+      - failedTemplate:
+          errorMessage: 'rule "bad-scope": peer.scope must be self, descendant, ancestor, sibling, cidr or world'
+
+  - it: allows a direct sibling under the same parent
+    set:
+      tenantName: tenant-foo-crmdev
+      rules:
+        - name: allow-sib
+          action: allow
+          direction: ingress
+          peer: { scope: sibling, tenant: tenant-foo-crmqa }
+    asserts:
+      - equal:
+          path: spec.ingress[0].fromEndpoints[0].matchLabels["k8s:io.kubernetes.pod.namespace"]
+          value: tenant-foo-crmqa
+
+  - it: refuses a sibling under a different parent
+    set:
+      tenantName: tenant-foo-crmdev
+      rules:
+        - name: bad-sib
+          action: allow
+          direction: ingress
+          peer: { scope: sibling, tenant: tenant-bar-x }
+    asserts:
+      - failedTemplate:
+          errorMessage: 'rule "bad-sib": peer "tenant-bar-x" is not a sibling of "tenant-foo-crmdev" (different parent)'
+
+  - it: renders a cidr ingress allow as fromCIDRSet with except
+    set:
+      rules:
+        - name: office
+          action: allow
+          direction: ingress
+          peer: { scope: cidr, cidr: "203.0.113.0/24", except: ["203.0.113.5/32"] }
+    asserts:
+      - equal:
+          path: spec.ingress[0].fromCIDRSet[0].cidr
+          value: "203.0.113.0/24"
+      - equal:
+          path: spec.ingress[0].fromCIDRSet[0].except[0]
+          value: "203.0.113.5/32"
+
+  - it: renders a world deny as ingressDeny fromEntities
+    set:
+      rules:
+        - name: block-world
+          action: deny
+          direction: ingress
+          peer: { scope: world }
+    asserts:
+      - equal:
+          path: spec.ingressDeny[0].fromEntities[0]
+          value: world
+
+  - it: targets a local service and a peer service by name
+    set:
+      tenantName: tenant-foo-crmdev
+      rules:
+        - name: web-to-pg
+          action: allow
+          direction: egress
+          target: { app: web }
+          peer: { scope: ancestor, tenant: tenant-foo, app: postgres }
+          ports: [{ port: "5432", protocol: TCP }]
+    asserts:
+      - equal:
+          path: spec.endpointSelector.matchLabels["app.kubernetes.io/name"]
+          value: web
+      - equal:
+          path: spec.egress[0].toEndpoints[0].matchLabels["k8s:app.kubernetes.io/name"]
+          value: postgres
+      - equal:
+          path: spec.egress[0].toEndpoints[0].matchLabels["k8s:io.kubernetes.pod.namespace"]
+          value: tenant-foo
+      - equal:
+          path: spec.egress[0].toPorts[0].ports[0].port
+          value: "5432"

@@ -1,0 +1,58 @@
+##
+## @section Tenant scope
+##
+
+## @param {string} [tenantName] - Tenant this policy set belongs to. Defaults to
+## the release namespace (the tenant's own namespace). Rules may only reference
+## this tenant's own subtree: itself, its descendants, or its ancestors.
+tenantName: ""
+
+##
+## @section Rules
+##
+
+## @typedef {struct} Peer - The other side of a rule.
+## @field {string} scope - One of: self, descendant, ancestor, sibling, cidr, world.
+## @field {string} [tenant] - Namespace for a tenant scope (e.g. tenant-foo-bar).
+##   Empty with scope=descendant means every descendant; required for ancestor/sibling.
+##   East-west tenant scopes are constrained to this tenant's family.
+## @field {string} [app] - Narrow a tenant peer to one service by app.kubernetes.io/name.
+## @field {map[string]string} [labels] - Extra pod labels for the tenant peer (raw match).
+## @field {string} [cidr] - A single external CIDR for scope=cidr (e.g. 203.0.113.0/24).
+##   Only matches the real client IP on Services with externalTrafficPolicy: Local.
+## @field {[]string} [cidrs] - A list of external CIDRs for scope=cidr (an IP allowlist).
+## @field {[]string} [except] - Sub-ranges excluded (scope=cidr, single cidr only).
+
+## @typedef {struct} Target - Which of THIS tenant's pods the rule governs.
+## @field {string} [app] - Select a service by app.kubernetes.io/name. Empty = all pods.
+## @field {map[string]string} [labels] - Raw pod label selector.
+
+## @typedef {struct} Port - A port/protocol pair.
+## @field {string} port - Port number as a string.
+## @field {string} [protocol] - TCP (default) or UDP.
+
+## @typedef {struct} Rule - One allow or deny rule.
+## @field {string} name - Unique rule name (used in the CiliumNetworkPolicy name).
+## @field {string} action - allow or deny.
+## @field {string} direction - ingress or egress.
+## @field {Target} [target] - Which of this tenant's pods the rule applies to. Empty = all.
+## @field {Peer} peer - The other side (tenant family, CIDR allowlist, or world).
+## @field {[]Port} [ports] - Optional port restriction. Empty means all ports.
+
+## @param {[]Rule} rules - List of allow/deny rules between this tenant and its subtree.
+rules: []
+#  - name: allow-crmdev-to-db
+#    action: allow
+#    direction: egress
+#    peer:
+#      scope: descendant
+#      tenant: ""          # empty = any descendant; or e.g. tenant-foo-bar
+#    ports:
+#      - port: "5432"
+#        protocol: TCP
+#  - name: deny-marketingdev
+#    action: deny
+#    direction: ingress
+#    peer:
+#      scope: descendant
+#      tenant: tenant-foo-marketingdev

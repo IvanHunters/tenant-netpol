@@ -1,0 +1,17 @@
+tenantName: tenant-fintech360
+rules:
+  - name: allow-corp-ingress
+    action: allow
+    direction: ingress
+    peer:
+      scope: cidr
+      cidrs:
+        - 104.30.161.112/32   # zt-egress Larnaca
+        - 104.30.176.94/32    # zt-egress Kladno
+        - 34.249.217.4/32     # fintech360-nat-gw-a
+        - 52.211.129.155/32   # fintech360-nat-gw-b
+        - 34.247.130.112/32   # azd_inf nat-a / Grafana
+        - 99.81.80.163/32     # azd_inf nat-b
+        - 54.75.130.148/32    # cashier inf EIP
+        - 34.252.105.237/32   # cashier inf
+        - 65.21.83.110/32     # operator IP

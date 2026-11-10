@@ -1,0 +1,124 @@
+{{- /*
+One additive CiliumNetworkPolicy per rule, on the tenant's own pods.
+
+East-west peers (self / descendant / ancestor / sibling) are HARD-CONSTRAINED to
+the tenant's family using the labels the platform sets, so a rule can never
+reach a platform namespace (kube-system, cozy-*) or an unrelated tenant.
+
+North-south peers (cidr / world) match external sources/destinations and apply
+to the tenant's own pods only (endpointSelector {} is scoped to this namespace),
+so they are safe by construction. NOTE: a cidr ingress rule only sees the real
+client IP when the LoadBalancer/Service preserves it (externalTrafficPolicy:
+Local). On Cluster-policy services the source is SNAT'd to a node and will not
+match a client CIDR.
+*/ -}}
+{{- $tenant := .Values.tenantName | default .Release.Namespace -}}
+{{- $parent := regexReplaceAll "-[^-]+$" $tenant "" -}}
+{{- $depth := len (splitList "-" $tenant) -}}
+{{- range $rule := .Values.rules }}
+{{- if not $rule.name }}{{ fail "each rule needs a name" }}{{ end }}
+{{- if not (has $rule.action (list "allow" "deny")) }}{{ fail (printf "rule %q: action must be allow or deny" $rule.name) }}{{ end }}
+{{- if not (has $rule.direction (list "ingress" "egress")) }}{{ fail (printf "rule %q: direction must be ingress or egress" $rule.name) }}{{ end }}
+{{- $peer := $rule.peer | default dict }}
+{{- $scope := $peer.scope | default "" }}
+{{- /* peerBody is the YAML fragment that selects the other side */ -}}
+{{- $isEgress := eq $rule.direction "egress" }}
+{{- $endpointKey := ternary "toEndpoints" "fromEndpoints" $isEgress }}
+{{- $cidrKey := ternary "toCIDRSet" "fromCIDRSet" $isEgress }}
+{{- $entityKey := ternary "toEntities" "fromEntities" $isEgress }}
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: tenant-netpol-{{ $rule.name }}
+  namespace: {{ $tenant }}
+  labels:
+    app.kubernetes.io/managed-by: tenant-netpol
+spec:
+  {{- /* target = which of THIS tenant's pods the rule governs (a service by
+         app.kubernetes.io/name, or raw labels). Default: all tenant pods. */}}
+  {{- $target := $rule.target | default dict }}
+  {{- $epSel := dict }}
+  {{- if $target.app }}{{ $epSel = merge $epSel (dict "app.kubernetes.io/name" $target.app) }}{{ end }}
+  {{- with $target.labels }}{{ $epSel = merge $epSel . }}{{ end }}
+  {{- if $epSel }}
+  endpointSelector:
+    matchLabels:
+      {{- range $k, $v := $epSel }}
+      {{ $k | quote }}: {{ $v | quote }}
+      {{- end }}
+  {{- else }}
+  endpointSelector: {}
+  {{- end }}
+  {{- $topKey := ternary $rule.direction (printf "%sDeny" $rule.direction) (eq $rule.action "allow") }}
+  {{ $topKey }}:
+    - {{/* peer */}}
+      {{- if or (eq $scope "self") (eq $scope "descendant") (eq $scope "ancestor") (eq $scope "sibling") }}
+      {{- $ns := "" }}
+      {{- $anyDescendant := false }}
+      {{- if eq $scope "self" }}
+        {{- $ns = $tenant }}
+      {{- else if eq $scope "descendant" }}
+        {{- if $peer.tenant }}
+          {{- if not (hasPrefix (printf "%s-" $tenant) $peer.tenant) }}{{ fail (printf "rule %q: peer %q is not a descendant of %q" $rule.name $peer.tenant $tenant) }}{{ end }}
+          {{- $ns = $peer.tenant }}
+        {{- else }}
+          {{- $anyDescendant = true }}
+        {{- end }}
+      {{- else if eq $scope "ancestor" }}
+        {{- if not $peer.tenant }}{{ fail (printf "rule %q: ancestor scope requires peer.tenant" $rule.name) }}{{ end }}
+        {{- if not (hasPrefix (printf "%s-" $peer.tenant) (printf "%s-" $tenant)) }}{{ fail (printf "rule %q: peer %q is not an ancestor of %q" $rule.name $peer.tenant $tenant) }}{{ end }}
+        {{- $ns = $peer.tenant }}
+      {{- else if eq $scope "sibling" }}
+        {{- if not $peer.tenant }}{{ fail (printf "rule %q: sibling scope requires peer.tenant" $rule.name) }}{{ end }}
+        {{- if le $depth 2 }}{{ fail (printf "rule %q: tenant %q is top-level and has no siblings" $rule.name $tenant) }}{{ end }}
+        {{- if eq $peer.tenant $tenant }}{{ fail (printf "rule %q: sibling peer must differ from the tenant itself" $rule.name) }}{{ end }}
+        {{- if not (hasPrefix (printf "%s-" $parent) $peer.tenant) }}{{ fail (printf "rule %q: peer %q is not a sibling of %q (different parent)" $rule.name $peer.tenant $tenant) }}{{ end }}
+        {{- if ne (len (splitList "-" $peer.tenant)) $depth }}{{ fail (printf "rule %q: peer %q is not a direct sibling of %q" $rule.name $peer.tenant $tenant) }}{{ end }}
+        {{- $ns = $peer.tenant }}
+      {{- end }}
+      {{ $endpointKey }}:
+        - matchLabels:
+            {{- if $anyDescendant }}
+            {{ printf "k8s:io.cilium.k8s.namespace.labels.tenant.cozystack.io/%s" $tenant | quote }}: ""
+            {{- else }}
+            "k8s:io.kubernetes.pod.namespace": {{ $ns | quote }}
+            {{- end }}
+            {{- /* peer service: narrow the peer to one app (service) by name */}}
+            {{- if $peer.app }}
+            "k8s:app.kubernetes.io/name": {{ $peer.app | quote }}
+            {{- end }}
+            {{- with $peer.labels }}
+            {{- range $k, $v := . }}
+            {{ printf "k8s:%s" $k | quote }}: {{ $v | quote }}
+            {{- end }}
+            {{- end }}
+      {{- else if eq $scope "cidr" }}
+      {{- $cidrs := $peer.cidrs | default list }}
+      {{- if and (not $cidrs) $peer.cidr }}{{ $cidrs = list $peer.cidr }}{{ end }}
+      {{- if not $cidrs }}{{ fail (printf "rule %q: cidr scope requires peer.cidr or peer.cidrs" $rule.name) }}{{ end }}
+      {{ $cidrKey }}:
+        {{- range $cidrs }}
+        - cidr: {{ . | quote }}
+        {{- end }}
+        {{- if and (eq (len $cidrs) 1) $peer.except }}
+          except:
+            {{- range $peer.except }}
+            - {{ . | quote }}
+            {{- end }}
+        {{- end }}
+      {{- else if eq $scope "world" }}
+      {{ $entityKey }}:
+        - world
+      {{- else }}
+      {{- fail (printf "rule %q: peer.scope must be self, descendant, ancestor, sibling, cidr or world" $rule.name) }}
+      {{- end }}
+      {{- with $rule.ports }}
+      toPorts:
+        - ports:
+            {{- range . }}
+            - port: {{ .port | quote }}
+              protocol: {{ .protocol | default "TCP" }}
+            {{- end }}
+      {{- end }}
+{{- end }}

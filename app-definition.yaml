@@ -1,0 +1,161 @@
+---
+apiVersion: cozystack.io/v1alpha1
+kind: ApplicationDefinition
+metadata:
+  name: tenant-netpol
+spec:
+  application:
+    kind: TenantNetworkPolicy
+    plural: tenantnetworkpolicies
+    singular: tenant-netpol
+    openAPISchema: |
+      {
+        "title": "Chart Values",
+        "type": "object",
+        "properties": {
+          "tenantName": {
+            "description": "Tenant this policy set belongs to. Defaults to",
+            "type": "string",
+            "default": ""
+          },
+          "rules": {
+            "description": "List of allow/deny rules between this tenant and its subtree.",
+            "type": "array",
+            "default": [],
+            "items": {
+              "type": "object",
+              "required": [
+                "action",
+                "direction",
+                "name",
+                "peer"
+              ],
+              "properties": {
+                "action": {
+                  "description": "allow or deny.",
+                  "type": "string"
+                },
+                "direction": {
+                  "description": "ingress or egress.",
+                  "type": "string"
+                },
+                "name": {
+                  "description": "Unique rule name (used in the CiliumNetworkPolicy name).",
+                  "type": "string"
+                },
+                "peer": {
+                  "description": "The other side (tenant family, CIDR allowlist, or world).",
+                  "type": "object",
+                  "required": [
+                    "scope"
+                  ],
+                  "properties": {
+                    "app": {
+                      "description": "Narrow a tenant peer to one service by app.kubernetes.io/name.",
+                      "type": "string"
+                    },
+                    "cidr": {
+                      "description": "A single external CIDR for scope=cidr (e.g. 203.0.113.0/24).",
+                      "type": "string"
+                    },
+                    "cidrs": {
+                      "description": "A list of external CIDRs for scope=cidr (an IP allowlist).",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "except": {
+                      "description": "Sub-ranges excluded (scope=cidr, single cidr only).",
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "labels": {
+                      "description": "Extra pod labels for the tenant peer (raw match).",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    },
+                    "scope": {
+                      "description": "One of: self, descendant, ancestor, sibling, cidr, world.",
+                      "type": "string"
+                    },
+                    "tenant": {
+                      "description": "Namespace for a tenant scope (e.g. tenant-foo-bar).",
+                      "type": "string"
+                    }
+                  }
+                },
+                "ports": {
+                  "description": "Optional port restriction. Empty means all ports.",
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "port"
+                    ],
+                    "properties": {
+                      "port": {
+                        "description": "Port number as a string.",
+                        "type": "string"
+                      },
+                      "protocol": {
+                        "description": "TCP (default) or UDP.",
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "target": {
+                  "description": "Which of this tenant's pods the rule applies to. Empty = all.",
+                  "type": "object",
+                  "properties": {
+                    "app": {
+                      "description": "Select a service by app.kubernetes.io/name. Empty = all pods.",
+                      "type": "string"
+                    },
+                    "labels": {
+                      "description": "Raw pod label selector.",
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+  release:
+    # chartRef must point at however your 1.7 marketplace sources this chart
+    # GitRepository+HelmChart layout:
+    chartRef:
+      kind: HelmChart
+      name: tenant-netpol
+      namespace: cozy-public
+    labels:
+      cozystack.io/ui: "true"
+    prefix: tenant-netpol-
+  dashboard:
+    category: Networking
+    singular: Network Policy
+    plural: Network Policies
+    description: Custom Cilium network policies between a tenant and its sub-tenants
+    tags:
+      - cilium
+      - network
+      - security
+    icon: "PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA0OCA0OCIgZmlsbD0ibm9uZSIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIj4KICA8cGF0aCBkPSJNMjQgMyBMNDEgOSBWMjMgQzQxIDM0IDMzIDQyIDI0IDQ1IEMxNSA0MiA3IDM0IDcgMjMgVjkgWiIgZmlsbD0iI2U4ZjNmOCIgc3Ryb2tlPSIjMGI2ZTkzIiBzdHJva2Utd2lkdGg9IjIuMiIvPgogIDxsaW5lIHgxPSIyNCIgeTE9IjE4IiB4Mj0iMTUiIHkyPSIzMSIgc3Ryb2tlPSIjMWY5ZDU1IiBzdHJva2Utd2lkdGg9IjIuNCIvPgogIDxsaW5lIHgxPSIyNCIgeTE9IjE4IiB4Mj0iMzMiIHkyPSIzMSIgc3Ryb2tlPSIjYzIzYjNiIiBzdHJva2Utd2lkdGg9IjIuNCIgc3Ryb2tlLWRhc2hhcnJheT0iMyAzIi8+CiAgPGNpcmNsZSBjeD0iMjQiIGN5PSIxNiIgcj0iNC4zIiBmaWxsPSIjMGI2ZTkzIi8+CiAgPGNpcmNsZSBjeD0iMTUiIGN5PSIzMiIgcj0iMy42IiBmaWxsPSIjMWY5ZDU1Ii8+CiAgPGNpcmNsZSBjeD0iMzMiIGN5PSIzMiIgcj0iMy42IiBmaWxsPSIjYzIzYjNiIi8+Cjwvc3ZnPgo="
+    keysOrder:
+      - - apiVersion
+      - - kind
+      - - metadata
+      - - metadata
+        - name
+      - - spec
+        - rules
