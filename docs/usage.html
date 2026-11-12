@@ -61,7 +61,7 @@
   <tr><td><code>rules[].action</code></td><td><code>allow</code> or <code>deny</code> (deny takes precedence in Cilium).</td></tr>
   <tr><td><code>rules[].direction</code></td><td><code>ingress</code> (incoming) or <code>egress</code> (outgoing).</td></tr>
   <tr><td><code>rules[].target</code></td><td>Which of <i>this tenant's</i> pods the rule governs. <code>{ app: &lt;name&gt; }</code> picks a service by <code>app.kubernetes.io/name</code>, or <code>{ labels: {…} }</code> for raw labels. Empty = all pods.</td></tr>
-  <tr><td><code>rules[].peer.scope</code></td><td><code>self</code>, <code>descendant</code>, <code>ancestor</code>, <code>sibling</code>, <code>cidr</code>, <code>world</code>.</td></tr>
+  <tr><td><code>rules[].peer.scope</code></td><td><code>self</code>, <code>descendant</code>, <code>ancestor</code>, <code>sibling</code> (same subtree); <code>tenant</code> (any other tenant, cross-subtree, opt-in on both sides); <code>cidr</code>, <code>world</code> (external). In the dashboard, fields with fixed choices (action, direction, scope, protocol) render as dropdowns.</td></tr>
   <tr><td><code>rules[].peer.tenant</code></td><td>The peer tenant namespace (for tenant scopes). Empty with <code>descendant</code> = any descendant.</td></tr>
   <tr><td><code>rules[].peer.app</code> / <code>.labels</code></td><td>Narrow the tenant peer to one service (by name or raw labels).</td></tr>
   <tr><td><code>rules[].peer.cidrs</code></td><td>External IP allowlist (for <code>scope: cidr</code>). Also <code>cidr</code> (single) + <code>except</code>.</td></tr>
@@ -106,6 +106,43 @@ rules:
       - { port: "6443", protocol: TCP }</pre>
 </div>
 <div class="ok">Result: only <code>crmdev</code> pods may reach the <code>test2</code> cluster API in <code>fintech360</code> on 6443. Other tenants stay denied. To add more children (crmqa, marketingdev), repeat part 1 per child, or use <code>peer.scope: descendant</code> with empty <code>tenant</code> on fintech360 to allow <i>any</i> descendant at once.</div>
+
+<h2 class="avoid-break">Cross-subtree: connect two unrelated tenants (<code>scope: tenant</code>)</h2>
+<p class="sub">Scenario: <code>crmfortune500</code> lives under a <i>different</i> parent (<code>g12</code>) than <code>fintech360</code>, so <code>descendant</code>/<code>ancestor</code> do not apply and are rejected. Use <code>scope: tenant</code> to let <code>crmfortune500</code> reach <code>fintech360</code>'s <code>obs</code> gateway on 30443. Opt-in on both sides; non-tenant namespaces (kube-system, cozy-*) are refused.</p>
+<div class="two">
+  <div>
+    <h3>On fintech360 (ingress)</h3>
+    <pre>tenantName: tenant-fintech360
+rules:
+  - name: allow-crmfortune500-to-obs
+    action: allow
+    direction: ingress
+    target:
+      labels:
+        apps.cozystack.io/application.name: obs
+        cluster.x-k8s.io/role: worker
+    peer:
+      scope: tenant
+      tenant: tenant-g12-crmfortune500
+    ports: [{ port: "30443", protocol: TCP }]</pre>
+  </div>
+  <div>
+    <h3>On crmfortune500 (egress)</h3>
+    <pre>tenantName: tenant-g12-crmfortune500
+rules:
+  - name: to-fintech360-obs
+    action: allow
+    direction: egress
+    peer:
+      scope: tenant
+      tenant: tenant-fintech360
+      labels:
+        apps.cozystack.io/application.name: obs
+        cluster.x-k8s.io/role: worker
+    ports: [{ port: "30443", protocol: TCP }]</pre>
+  </div>
+</div>
+<div class="warn"><code>scope: tenant</code> deliberately crosses tenant isolation. The flow opens only when BOTH sides are applied; a tenant can only open its own namespace, so it cannot force traffic into another tenant that did not opt in. Network reachability (routing/DNS between the tenants) is still required for the actual connection.</div>
 
 <h2>More examples</h2>
 
@@ -171,7 +208,7 @@ cozypkg delete np -n tenant-fintech360</pre>
 </ul>
 
 <div class="foot">
-  tenant-netpol · OCI: <code>registry-1.docker.io/999669/tenant-netpol</code> · source: <code>github.com/IvanHunters/tenant-netpol</code> · Kind <code>TenantNetworkPolicy</code> (apps.cozystack.io/v1alpha1)
+  tenant-netpol v0.0.5 · OCI: <code>registry-1.docker.io/999669/tenant-netpol</code> · source: <code>github.com/IvanHunters/tenant-netpol</code> · Kind <code>TenantNetworkPolicy</code> (apps.cozystack.io/v1alpha1)
 </div>
 
 </body>
