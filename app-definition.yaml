@@ -95,6 +95,7 @@ spec:
                         "descendant",
                         "ancestor",
                         "sibling",
+                        "tenant",
                         "cidr",
                         "world"
                       ]

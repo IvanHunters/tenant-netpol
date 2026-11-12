@@ -145,3 +145,28 @@ tests:
       - equal:
           path: spec.egress[0].toPorts[0].ports[0].port
           value: "5432"
+
+  - it: allows an arbitrary cross-subtree tenant with scope=tenant
+    set:
+      tenantName: tenant-fintech360
+      rules:
+        - name: in-from-crmfortune500
+          action: allow
+          direction: ingress
+          peer: { scope: tenant, tenant: tenant-g12-crmfortune500 }
+    asserts:
+      - equal:
+          path: spec.ingress[0].fromEndpoints[0].matchLabels["k8s:io.kubernetes.pod.namespace"]
+          value: tenant-g12-crmfortune500
+
+  - it: refuses a non-tenant (platform) namespace for scope=tenant
+    set:
+      tenantName: tenant-fintech360
+      rules:
+        - name: bad-platform
+          action: allow
+          direction: egress
+          peer: { scope: tenant, tenant: kube-system }
+    asserts:
+      - failedTemplate:
+          errorPattern: "tenant scope only accepts a tenant-\\* namespace"

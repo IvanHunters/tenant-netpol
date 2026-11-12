@@ -24,6 +24,7 @@ tenantName: ""
 ## @value descendant
 ## @value ancestor
 ## @value sibling
+## @value tenant
 ## @value cidr
 ## @value world
 
@@ -34,8 +35,10 @@ tenantName: ""
 ## @typedef {struct} Peer - The other side of a rule.
 ## @field {Scope} scope - What the peer is, relative to this tenant.
 ## @field {string} [tenant] - Namespace for a tenant scope (e.g. tenant-foo-bar).
-##   Empty with scope=descendant means every descendant; required for ancestor/sibling.
-##   East-west tenant scopes are constrained to this tenant's family.
+##   Empty with scope=descendant means every descendant; required for ancestor/sibling/tenant.
+##   self/descendant/ancestor/sibling are constrained to this tenant's family.
+##   scope=tenant allows ANY tenant-* namespace (cross-subtree): opt-in on both
+##   sides, each tenant governs only its own namespace, never platform namespaces.
 ## @field {string} [app] - Narrow a tenant peer to one service by app.kubernetes.io/name.
 ## @field {map[string]string} [labels] - Extra pod labels for the tenant peer (raw match).
 ## @field {string} [cidr] - A single external CIDR for scope=cidr (e.g. 203.0.113.0/24).

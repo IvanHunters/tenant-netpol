@@ -53,7 +53,7 @@ spec:
   {{- $topKey := ternary $rule.direction (printf "%sDeny" $rule.direction) (eq $rule.action "allow") }}
   {{ $topKey }}:
     - {{/* peer */}}
-      {{- if or (eq $scope "self") (eq $scope "descendant") (eq $scope "ancestor") (eq $scope "sibling") }}
+      {{- if or (eq $scope "self") (eq $scope "descendant") (eq $scope "ancestor") (eq $scope "sibling") (eq $scope "tenant") }}
       {{- $ns := "" }}
       {{- $anyDescendant := false }}
       {{- if eq $scope "self" }}
@@ -75,6 +75,14 @@ spec:
         {{- if eq $peer.tenant $tenant }}{{ fail (printf "rule %q: sibling peer must differ from the tenant itself" $rule.name) }}{{ end }}
         {{- if not (hasPrefix (printf "%s-" $parent) $peer.tenant) }}{{ fail (printf "rule %q: peer %q is not a sibling of %q (different parent)" $rule.name $peer.tenant $tenant) }}{{ end }}
         {{- if ne (len (splitList "-" $peer.tenant)) $depth }}{{ fail (printf "rule %q: peer %q is not a direct sibling of %q" $rule.name $peer.tenant $tenant) }}{{ end }}
+        {{- $ns = $peer.tenant }}
+      {{- else if eq $scope "tenant" }}
+        {{- /* Arbitrary cross-subtree tenant. Opt-in on both sides: each tenant
+               only governs its OWN namespace, so a flow opens only if BOTH the
+               source (egress) and the destination (ingress) permit it. Blocked
+               for non-tenant namespaces so it cannot reach kube-system / cozy-*. */}}
+        {{- if not $peer.tenant }}{{ fail (printf "rule %q: tenant scope requires peer.tenant" $rule.name) }}{{ end }}
+        {{- if not (hasPrefix "tenant-" $peer.tenant) }}{{ fail (printf "rule %q: tenant scope only accepts a tenant-* namespace, got %q" $rule.name $peer.tenant) }}{{ end }}
         {{- $ns = $peer.tenant }}
       {{- end }}
       {{ $endpointKey }}:
