@@ -1,5 +1,11 @@
 tests/
 logos/
+docs/
 app-definition.yaml
 examples-allowlist.yaml
+*.tgz
+*.pdf
+*.html
+.gitignore
 .helmignore
+.git/
